@@ -245,19 +245,19 @@ jobs:
 
           Available image tags for this release:
           - \`${{ needs.init.outputs.image_full_version }}\`
+          - \`${{ needs.init.outputs.image_minor }}\`
+          - \`${{ needs.init.outputs.image_major }}\`
           EOF
 
           if [ "${{ needs.init.outputs.is_latest }}" = "true" ]; then
             cat <<EOF >> $BODY_FILE
-          - \`${{ needs.init.outputs.image_minor }}\`
-          - \`${{ needs.init.outputs.image_major }}\`
 
           > **Tip**: The \`${{ needs.init.outputs.image_minor }}\` and \`${{ needs.init.outputs.image_major }}\` tags will be updated by future releases in the same version line. For reproducible environments, pinning to the full version tag \`${{ needs.init.outputs.image_full_version }}\` is recommended.
           EOF
           else
             cat <<EOF >> $BODY_FILE
 
-          > **Note**: This is a patch release for an older version. The \`${{ needs.init.outputs.image_major }}\` and \`${{ needs.init.outputs.image_minor }}\` tags were not assigned to this image to prevent overriding newer versions.
+          > **Note**: This is not the newest Ansible version, so \`latest\` was not assigned to this image. The \`${{ needs.init.outputs.image_major }}\` and \`${{ needs.init.outputs.image_minor }}\` tags do point to it.
           EOF
           fi
 

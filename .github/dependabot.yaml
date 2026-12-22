@@ -16,6 +16,12 @@ updates:
       include: "scope"
   - package-ecosystem: "docker"
     directory: "/"
+    # cron-check-python owns Python minor and major upgrades
+    ignore:
+      - dependency-name: "library/python"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
     schedule:
       interval: "daily"
     target-branch: "develop"
