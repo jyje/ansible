@@ -170,7 +170,7 @@ jobs:
 
           ### Changes
 
-          - Dockerfile: base image and base.name label
+          - Dockerfile: base image
           - readme.md, readme-ko.md: Python version
 
           ### Before merging
