@@ -107,6 +107,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Read from FROM so the label can't drift when Dependabot bumps the base image
+      - name: Read base image
+        id: base
+        run: |
+          image=$(sed -n 's|^FROM \(docker.io/library/python:[0-9.]*-slim\)$|\1|p' Dockerfile)
+          [ -n "$image" ] || { echo "Failed to read the base image from Dockerfile"; exit 1; }
+          echo "name=${image}" >> $GITHUB_OUTPUT
+
       - name: Build/Publish image by digest (native ${{ matrix.arch }})
         id: build
         uses: docker/build-push-action@v7
@@ -115,6 +123,7 @@ jobs:
           file: ./Dockerfile
           platforms: ${{ matrix.platform }}
           provenance: false
+          labels: org.opencontainers.image.base.name=${{ steps.base.outputs.name }}
           cache-from: type=gha,scope=ansible-main-${{ matrix.arch }}
           cache-to: type=gha,scope=ansible-main-${{ matrix.arch }},mode=max
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
