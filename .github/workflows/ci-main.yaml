@@ -26,9 +26,11 @@ jobs:
 
       - name: Check for --no-ci flag in commit message
         id: check_flag
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           echo "Checking commit message for --no-ci flag..."
-          if echo "${{ github.event.head_commit.message }}" | grep -- '--no-ci'; then
+          if printf '%s\n' "$COMMIT_MESSAGE" | grep -- '--no-ci'; then
             echo "Skipping CI"
             echo "skip_ci=true" >> $GITHUB_OUTPUT
           else
@@ -236,6 +238,8 @@ jobs:
 
       - name: Generate Release Body
         id: release_body
+        env:
+          CHANGELOG: ${{ steps.tag_version.outputs.changelog }}
         run: |
           BODY_FILE="release_body.md"
           cat <<EOF > $BODY_FILE
@@ -275,7 +279,7 @@ jobs:
 
           ### Changelog
 
-          ${{ steps.tag_version.outputs.changelog }}
+          ${CHANGELOG}
           EOF
 
       - name: Create Release
