@@ -20,15 +20,19 @@ jobs:
       image_minor: ${{ steps.check_tag.outputs.image_minor }}
       tag_exists: ${{ steps.check_tag.outputs.tag_exists }}
       is_latest: ${{ steps.check_tag.outputs.is_latest }}
+      is_latest_minor: ${{ steps.check_tag.outputs.is_latest_minor }}
+      is_latest_major: ${{ steps.check_tag.outputs.is_latest_major }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
       - name: Check for --no-ci flag in commit message
         id: check_flag
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           echo "Checking commit message for --no-ci flag..."
-          if echo "${{ github.event.head_commit.message }}" | grep -- '--no-ci'; then
+          if printf '%s\n' "$COMMIT_MESSAGE" | grep -- '--no-ci'; then
             echo "Skipping CI"
             echo "skip_ci=true" >> $GITHUB_OUTPUT
           else
@@ -58,12 +62,21 @@ jobs:
             echo "tag_exists=false" >> $GITHUB_OUTPUT
           fi
 
-          LATEST_VERSION=$( (git tag -l 'v*' | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$'; echo "$VERSION") | sort -V | tail -n 1 )
-          if [ "$VERSION" = "$LATEST_VERSION" ]; then
-            echo "is_latest=true" >> $GITHUB_OUTPUT
-          else
-            echo "is_latest=false" >> $GITHUB_OUTPUT
-          fi
+          # Moving tags only follow the highest version within their own line,
+          # so an older release can never pull latest, vX or vX.Y backwards
+          ALL_VERSIONS=$( (git tag -l 'v*' | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$'; echo "$VERSION") | sort -V )
+          is_highest() {
+            if [ "$VERSION" = "$(echo "$ALL_VERSIONS" | grep -E "$1" | tail -n 1)" ]; then
+              echo true
+            else
+              echo false
+            fi
+          }
+          MAJOR=$(echo "$VERSION" | cut -d. -f1)
+          MINOR=$(echo "$VERSION" | cut -d. -f2)
+          echo "is_latest=$(is_highest '.')" >> $GITHUB_OUTPUT
+          echo "is_latest_major=$(is_highest "^${MAJOR}\.")" >> $GITHUB_OUTPUT
+          echo "is_latest_minor=$(is_highest "^${MAJOR}\.${MINOR}\.")" >> $GITHUB_OUTPUT
 
   build:
     name: 🏗️ Build (${{ matrix.arch }})
@@ -181,8 +194,10 @@ jobs:
             [ "${{ needs.init.outputs.is_latest }}" == "true" ] && \
               echo "ghcr.io/${{ github.repository }}:latest"
             echo "ghcr.io/${{ github.repository }}:${{ needs.init.outputs.image_full_version }}"
-            echo "ghcr.io/${{ github.repository }}:${{ needs.init.outputs.image_minor }}"
-            echo "ghcr.io/${{ github.repository }}:${{ needs.init.outputs.image_major }}"
+            [ "${{ needs.init.outputs.is_latest_minor }}" == "true" ] && \
+              echo "ghcr.io/${{ github.repository }}:${{ needs.init.outputs.image_minor }}"
+            [ "${{ needs.init.outputs.is_latest_major }}" == "true" ] && \
+              echo "ghcr.io/${{ github.repository }}:${{ needs.init.outputs.image_major }}"
             echo "EOF"
           } >> $GITHUB_OUTPUT
 
@@ -236,28 +251,48 @@ jobs:
 
       - name: Generate Release Body
         id: release_body
+        env:
+          CHANGELOG: ${{ steps.tag_version.outputs.changelog }}
+          FULL: ${{ needs.init.outputs.image_full_version }}
+          MINOR: ${{ needs.init.outputs.image_minor }}
+          MAJOR: ${{ needs.init.outputs.image_major }}
+          IS_LATEST: ${{ needs.init.outputs.is_latest }}
+          IS_LATEST_MINOR: ${{ needs.init.outputs.is_latest_minor }}
+          IS_LATEST_MAJOR: ${{ needs.init.outputs.is_latest_major }}
         run: |
           BODY_FILE="release_body.md"
           cat <<EOF > $BODY_FILE
           ## Ansible: Community Docker Image
 
-          This release contains Ansible version ${{ needs.init.outputs.image_full_version }}.
+          This release contains Ansible version ${FULL}.
 
           Available image tags for this release:
-          - \`${{ needs.init.outputs.image_full_version }}\`
-          - \`${{ needs.init.outputs.image_minor }}\`
-          - \`${{ needs.init.outputs.image_major }}\`
+          - \`${FULL}\`
           EOF
 
-          if [ "${{ needs.init.outputs.is_latest }}" = "true" ]; then
+          MOVING=""
+          if [ "$IS_LATEST_MINOR" = "true" ]; then
+            echo "- \`${MINOR}\`" >> $BODY_FILE
+            MOVING="\`${MINOR}\`"
+          fi
+          if [ "$IS_LATEST_MAJOR" = "true" ]; then
+            echo "- \`${MAJOR}\`" >> $BODY_FILE
+            MOVING="${MOVING:+$MOVING, }\`${MAJOR}\`"
+          fi
+          if [ "$IS_LATEST" = "true" ]; then
+            echo "- \`latest\`" >> $BODY_FILE
+            MOVING="${MOVING:+$MOVING, }\`latest\`"
+          fi
+
+          if [ -n "$MOVING" ]; then
             cat <<EOF >> $BODY_FILE
 
-          > **Tip**: The \`${{ needs.init.outputs.image_minor }}\` and \`${{ needs.init.outputs.image_major }}\` tags will be updated by future releases in the same version line. For reproducible environments, pinning to the full version tag \`${{ needs.init.outputs.image_full_version }}\` is recommended.
+          > **Tip**: ${MOVING} will move to future releases. For reproducible environments, pinning to the full version tag \`${FULL}\` is recommended.
           EOF
           else
             cat <<EOF >> $BODY_FILE
 
-          > **Note**: This is not the newest Ansible version, so \`latest\` was not assigned to this image. The \`${{ needs.init.outputs.image_major }}\` and \`${{ needs.init.outputs.image_minor }}\` tags do point to it.
+          > **Note**: Newer versions exist in this release line, so only the full version tag \`${FULL}\` was assigned to this image.
           EOF
           fi
 
@@ -275,7 +310,7 @@ jobs:
 
           ### Changelog
 
-          ${{ steps.tag_version.outputs.changelog }}
+          ${CHANGELOG}
           EOF
 
       - name: Create Release

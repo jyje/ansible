@@ -22,9 +22,11 @@ jobs:
 
       - name: Check for --no-ci flag in commit message
         id: check_flag
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           echo "Checking commit message for --no-ci flag..."
-          if echo "${{ github.event.head_commit.message }}" | grep -- '--no-ci'; then
+          if printf '%s\n' "$COMMIT_MESSAGE" | grep -- '--no-ci'; then
             echo "step_init=false" >> $GITHUB_OUTPUT
           else
             echo "step_init=true" >> $GITHUB_OUTPUT
